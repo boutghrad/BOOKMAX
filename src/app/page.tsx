@@ -7,7 +7,10 @@ import {
   Crown, Gift, ChevronLeft, ChevronRight, Filter, Eye, Trash2,
   Plus, Minus, Check, AlertCircle, Loader2, Home, Settings,
   Library, Sparkles, TrendingUp, Users, BookMarked, ArrowLeft,
-  Package, CreditCard, Shield, Zap, Globe
+  Package, CreditCard, Shield, Zap, Globe, DollarSign, BarChart3,
+  RefreshCw, Mail, Calendar, Clock, ChevronDown, Edit, Ban, 
+  CheckCircle, XCircle, RotateCcw, Activity, PieChart, ArrowUpRight,
+  ArrowDownRight, MoreVertical, Pencil
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -1252,8 +1255,14 @@ function MyBooksView() {
 
 // ==================== ADMIN VIEW ====================
 function AdminView() {
+  const [activeTab, setActiveTab] = useState<'overview' | 'books' | 'orders'>('overview')
+  const [stats, setStats] = useState<any>(null)
+  const [statsLoading, setStatsLoading] = useState(true)
   const [books, setBooks] = useState<Book[]>([])
-  const [loading, setLoading] = useState(true)
+  const [booksLoading, setBooksLoading] = useState(true)
+  const [orders, setOrders] = useState<any[]>([])
+  const [ordersLoading, setOrdersLoading] = useState(true)
+  const [ordersFilter, setOrdersFilter] = useState('all')
   const [showAddForm, setShowAddForm] = useState(false)
   const [editingBook, setEditingBook] = useState<Book | null>(null)
   const [formData, setFormData] = useState({
@@ -1264,12 +1273,35 @@ function AdminView() {
   })
   const { toast } = useToast()
 
-  useEffect(() => {
-    fetchBooks()
-  }, [])
+  const categoryMap: Record<string, string> = {
+    programming: 'برمجة', ai: 'ذكاء اصطناعي', literature: 'أدب',
+    business: 'أعمال', design: 'تصميم', datascience: 'علم البيانات',
+    selfhelp: 'تطوير الذات',
+  }
 
+  const categoryColors: Record<string, string> = {
+    programming: 'bg-emerald-500', ai: 'bg-purple-500', literature: 'bg-amber-500',
+    business: 'bg-blue-500', design: 'bg-pink-500', datascience: 'bg-cyan-500',
+    selfhelp: 'bg-yellow-500',
+  }
+
+  // Fetch stats
+  const fetchStats = async () => {
+    setStatsLoading(true)
+    try {
+      const res = await fetch('/api/admin/stats')
+      const data = await res.json()
+      setStats(data)
+    } catch (error) {
+      console.error('Error fetching stats:', error)
+    } finally {
+      setStatsLoading(false)
+    }
+  }
+
+  // Fetch books
   const fetchBooks = async () => {
-    setLoading(true)
+    setBooksLoading(true)
     try {
       const res = await fetch('/api/books')
       const data = await res.json()
@@ -1277,10 +1309,41 @@ function AdminView() {
     } catch (error) {
       console.error('Error fetching books:', error)
     } finally {
-      setLoading(false)
+      setBooksLoading(false)
     }
   }
 
+  // Fetch orders
+  const fetchOrders = async (status?: string) => {
+    setOrdersLoading(true)
+    try {
+      const params = new URLSearchParams()
+      if (status && status !== 'all') params.set('status', status)
+      params.set('limit', '50')
+      const res = await fetch(`/api/admin/orders?${params.toString()}`)
+      const data = await res.json()
+      setOrders(data.orders || [])
+    } catch (error) {
+      console.error('Error fetching orders:', error)
+    } finally {
+      setOrdersLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    fetchStats()
+  }, [])
+
+  useEffect(() => {
+    if (activeTab === 'books' && books.length === 0) fetchBooks()
+    if (activeTab === 'orders') fetchOrders(ordersFilter)
+  }, [activeTab])
+
+  useEffect(() => {
+    if (activeTab === 'orders') fetchOrders(ordersFilter)
+  }, [ordersFilter])
+
+  // Book CRUD
   const handleSave = async () => {
     try {
       if (editingBook) {
@@ -1307,16 +1370,19 @@ function AdminView() {
       setShowAddForm(false)
       setEditingBook(null)
       fetchBooks()
+      fetchStats()
     } catch {
       toast({ title: 'خطأ', description: 'حدث خطأ أثناء الحفظ', variant: 'destructive' })
     }
   }
 
-  const handleDelete = async (id: string) => {
+  const handleDeleteBook = async (id: string) => {
+    if (!confirm('هل أنت متأكد من حذف هذا الكتاب؟')) return
     try {
       await fetch(`/api/books/${id}`, { method: 'DELETE' })
       toast({ title: 'تم الحذف', description: 'تم حذف الكتاب بنجاح' })
       fetchBooks()
+      fetchStats()
     } catch {
       toast({ title: 'خطأ', description: 'حدث خطأ أثناء الحذف', variant: 'destructive' })
     }
@@ -1325,119 +1391,647 @@ function AdminView() {
   const startEdit = (book: Book) => {
     setEditingBook(book)
     setFormData({
-      title: book.title,
-      titleAr: book.titleAr,
-      author: book.author,
-      authorAr: book.authorAr,
-      description: book.description,
-      descriptionAr: book.descriptionAr,
-      price: book.price,
-      isFree: book.isFree,
-      category: book.category,
-      categoryAr: book.categoryAr,
-      pages: book.pages,
-      language: book.language,
-      featured: book.featured,
+      title: book.title, titleAr: book.titleAr, author: book.author, authorAr: book.authorAr,
+      description: book.description, descriptionAr: book.descriptionAr,
+      price: book.price, isFree: book.isFree, category: book.category,
+      categoryAr: book.categoryAr, pages: book.pages, language: book.language, featured: book.featured,
     })
     setShowAddForm(true)
   }
 
-  const categoryMap: Record<string, string> = {
-    programming: 'برمجة', ai: 'ذكاء اصطناعي', literature: 'أدب',
-    business: 'أعمال', design: 'تصميم', datascience: 'علم البيانات',
-    selfhelp: 'تطوير الذات',
+  // Order status update
+  const updateOrderStatus = async (orderId: string, status: string) => {
+    try {
+      const res = await fetch(`/api/admin/orders/${orderId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status }),
+      })
+      const data = await res.json()
+      if (data.success) {
+        toast({ title: 'تم التحديث', description: `تم تحديث حالة الطلب إلى "${status === 'completed' ? 'مكتمل' : status === 'cancelled' ? 'ملغي' : status === 'refunded' ? 'مسترد' : 'معلق'}"` })
+        fetchOrders(ordersFilter)
+        fetchStats()
+      }
+    } catch {
+      toast({ title: 'خطأ', description: 'حدث خطأ أثناء تحديث الحالة', variant: 'destructive' })
+    }
   }
+
+  const deleteOrder = async (orderId: string) => {
+    if (!confirm('هل أنت متأكد من حذف هذا الطلب؟')) return
+    try {
+      await fetch(`/api/admin/orders/${orderId}`, { method: 'DELETE' })
+      toast({ title: 'تم الحذف', description: 'تم حذف الطلب بنجاح' })
+      fetchOrders(ordersFilter)
+      fetchStats()
+    } catch {
+      toast({ title: 'خطأ', description: 'حدث خطأ أثناء الحذف', variant: 'destructive' })
+    }
+  }
+
+  // Status badge helper
+  const statusBadge = (status: string) => {
+    const map: Record<string, { label: string; className: string; icon: any }> = {
+      completed: { label: 'مكتمل', className: 'bg-green-100 text-green-700 border-0', icon: CheckCircle },
+      pending: { label: 'معلق', className: 'bg-amber-100 text-amber-700 border-0', icon: Clock },
+      cancelled: { label: 'ملغي', className: 'bg-red-100 text-red-700 border-0', icon: XCircle },
+      refunded: { label: 'مسترد', className: 'bg-blue-100 text-blue-700 border-0', icon: RotateCcw },
+    }
+    const s = map[status] || map.pending
+    return (
+      <Badge className={`${s.className} gap-1`}>
+        <s.icon className="w-3 h-3" />
+        {s.label}
+      </Badge>
+    )
+  }
+
+  // Simple bar chart component
+  function SimpleBarChart({ data, maxValue, color = 'bg-emerald-500' }: { data: number[]; maxValue: number; color?: string }) {
+    return (
+      <div className="flex items-end gap-1.5 h-32">
+        {data.map((value, i) => (
+          <div key={i} className="flex-1 flex flex-col items-center gap-1">
+            <div className="w-full relative" style={{ height: '120px' }}>
+              <div
+                className={`absolute bottom-0 w-full rounded-t-sm ${color} transition-all duration-500`}
+                style={{ height: `${maxValue > 0 ? (value / maxValue) * 100 : 0}%` }}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+    )
+  }
+
+  // ========== RENDER ==========
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      {/* Header */}
       <div className="flex items-center justify-between mb-8">
         <div>
-          <h1 className="text-3xl font-bold">لوحة التحكم</h1>
-          <p className="text-muted-foreground mt-1">إدارة الكتب والمحتوى</p>
+          <h1 className="text-3xl font-bold flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center">
+              <Settings className="w-5 h-5 text-white" />
+            </div>
+            لوحة التحكم
+          </h1>
+          <p className="text-muted-foreground mt-1 mr-13">إدارة الكتب والطلبات والمحتوى</p>
         </div>
-        <Button
-          className="bg-emerald-600 hover:bg-emerald-700"
-          onClick={() => {
-            setEditingBook(null)
-            setFormData({
-              title: '', titleAr: '', author: '', authorAr: '',
-              description: '', descriptionAr: '', price: 0, isFree: false,
-              category: 'programming', categoryAr: 'برمجة', pages: 0, language: 'arabic',
-              featured: false,
-            })
-            setShowAddForm(true)
-          }}
-        >
-          <Plus className="w-4 h-4 ml-2" />
-          إضافة كتاب
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={() => { fetchStats(); if (activeTab === 'books') fetchBooks(); if (activeTab === 'orders') fetchOrders(ordersFilter); }}>
+            <RefreshCw className="w-4 h-4 ml-1.5" />
+            تحديث
+          </Button>
+          <Button
+            className="bg-emerald-600 hover:bg-emerald-700"
+            onClick={() => {
+              setEditingBook(null)
+              setFormData({
+                title: '', titleAr: '', author: '', authorAr: '',
+                description: '', descriptionAr: '', price: 0, isFree: false,
+                category: 'programming', categoryAr: 'برمجة', pages: 0, language: 'arabic',
+                featured: false,
+              })
+              setShowAddForm(true)
+            }}
+          >
+            <Plus className="w-4 h-4 ml-2" />
+            إضافة كتاب
+          </Button>
+        </div>
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-8">
+      {/* Tabs */}
+      <div className="flex gap-1 mb-8 bg-muted rounded-xl p-1">
         {[
-          { label: 'إجمالي الكتب', value: books.length, icon: BookOpen, color: 'text-emerald-600 bg-emerald-50' },
-          { label: 'كتب مجانية', value: books.filter((b) => b.isFree).length, icon: Gift, color: 'text-green-600 bg-green-50' },
-          { label: 'كتب مدفوعة', value: books.filter((b) => !b.isFree).length, icon: Crown, color: 'text-amber-600 bg-amber-50' },
-          { label: 'إجمالي التحميلات', value: books.reduce((s, b) => s + b.downloads, 0).toLocaleString(), icon: Download, color: 'text-purple-600 bg-purple-50' },
-        ].map((stat) => (
-          <Card key={stat.label} className="border-0 shadow-md">
-            <CardContent className="p-4 flex items-center gap-3">
-              <div className={`w-10 h-10 rounded-lg ${stat.color} flex items-center justify-center shrink-0`}>
-                <stat.icon className="w-5 h-5" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold">{stat.value}</p>
-                <p className="text-xs text-muted-foreground">{stat.label}</p>
-              </div>
-            </CardContent>
-          </Card>
+          { key: 'overview' as const, label: 'نظرة عامة', icon: BarChart3 },
+          { key: 'books' as const, label: 'إدارة الكتب', icon: BookOpen },
+          { key: 'orders' as const, label: 'إدارة الطلبات', icon: Package },
+        ].map((tab) => (
+          <button
+            key={tab.key}
+            onClick={() => setActiveTab(tab.key)}
+            className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-medium transition-all flex-1 justify-center ${
+              activeTab === tab.key
+                ? 'bg-white shadow-sm text-emerald-700'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <tab.icon className="w-4 h-4" />
+            {tab.label}
+          </button>
         ))}
       </div>
 
-      {/* Add/Edit Form Dialog */}
+      {/* ===== OVERVIEW TAB ===== */}
+      {activeTab === 'overview' && (
+        <div className="space-y-6">
+          {/* Main Stats Cards */}
+          {statsLoading ? (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              {[...Array(4)].map((_, i) => (
+                <Card key={i} className="border-0 shadow-md"><CardContent className="p-5"><div className="h-16 bg-muted animate-pulse rounded" /></CardContent></Card>
+              ))}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              {[
+                { label: 'إجمالي الإيرادات', value: `$${(stats?.revenue?.total || 0).toFixed(2)}`, icon: DollarSign, color: 'from-emerald-500 to-teal-600', change: stats?.orders?.completed > 0 ? `+${stats.orders.completed} عملية` : '', up: true },
+                { label: 'إجمالي الطلبات', value: stats?.orders?.total || 0, icon: Package, color: 'from-blue-500 to-indigo-600', change: `${stats?.orders?.pending || 0} معلق`, up: false },
+                { label: 'إجمالي الكتب', value: stats?.books?.total || 0, icon: BookOpen, color: 'from-purple-500 to-violet-600', change: `${stats?.books?.free || 0} مجاني`, up: true },
+                { label: 'إجمالي التحميلات', value: (stats?.downloads || 0).toLocaleString(), icon: Download, color: 'from-amber-500 to-orange-600', change: 'جميع الكتب', up: true },
+              ].map((stat, i) => (
+                <motion.div
+                  key={stat.label}
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: i * 0.1 }}
+                >
+                  <Card className="border-0 shadow-md overflow-hidden relative">
+                    <div className={`absolute top-0 right-0 w-20 h-20 bg-gradient-to-bl ${stat.color} opacity-10 rounded-bl-full`} />
+                    <CardContent className="p-5">
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <p className="text-sm text-muted-foreground mb-1">{stat.label}</p>
+                          <p className="text-2xl font-bold">{stat.value}</p>
+                          <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
+                            {stat.up ? <ArrowUpRight className="w-3 h-3 text-emerald-500" /> : <ArrowDownRight className="w-3 h-3 text-amber-500" />}
+                            {stat.change}
+                          </p>
+                        </div>
+                        <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${stat.color} flex items-center justify-center shadow-lg`}>
+                          <stat.icon className="w-5 h-5 text-white" />
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </motion.div>
+              ))}
+            </div>
+          )}
+
+          {/* Charts Row */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {/* Revenue Chart */}
+            <Card className="border-0 shadow-md lg:col-span-2">
+              <CardContent className="p-6">
+                <div className="flex items-center justify-between mb-6">
+                  <div>
+                    <h3 className="font-bold text-lg">الإيرادات الشهرية</h3>
+                    <p className="text-sm text-muted-foreground">آخر 6 أشهر</p>
+                  </div>
+                  <Badge variant="secondary" className="gap-1">
+                    <TrendingUp className="w-3 h-3" />
+                    الإيرادات
+                  </Badge>
+                </div>
+                {statsLoading ? (
+                  <div className="h-32 bg-muted animate-pulse rounded" />
+                ) : (
+                  <>
+                    <SimpleBarChart
+                      data={(stats?.monthlyRevenue || []).map((m: any) => m.revenue)}
+                      maxValue={Math.max(...(stats?.monthlyRevenue || []).map((m: any) => m.revenue), 1)}
+                      color="bg-emerald-500"
+                    />
+                    <div className="flex gap-1.5 mt-2">
+                      {(stats?.monthlyRevenue || []).map((m: any, i: number) => (
+                        <div key={i} className="flex-1 text-center">
+                          <span className="text-[10px] text-muted-foreground">{m.month}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Category Distribution */}
+            <Card className="border-0 shadow-md">
+              <CardContent className="p-6">
+                <h3 className="font-bold text-lg mb-4">توزيع التصنيفات</h3>
+                {statsLoading ? (
+                  <div className="space-y-3">{[...Array(5)].map((_, i) => (<div key={i} className="h-6 bg-muted animate-pulse rounded" />))}</div>
+                ) : (
+                  <div className="space-y-3">
+                    {(stats?.categoryDistribution || []).map((cat: any) => {
+                      const total = stats?.books?.total || 1
+                      const pct = Math.round((cat.count / total) * 100)
+                      return (
+                        <div key={cat.category}>
+                          <div className="flex items-center justify-between mb-1">
+                            <span className="text-sm font-medium">{categoryMap[cat.category] || cat.category}</span>
+                            <span className="text-xs text-muted-foreground">{cat.count} كتاب ({pct}%)</span>
+                          </div>
+                          <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
+                            <div className={`h-full rounded-full ${categoryColors[cat.category] || 'bg-gray-500'}`} style={{ width: `${pct}%` }} />
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Bottom Row */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Top Books */}
+            <Card className="border-0 shadow-md">
+              <CardContent className="p-6">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="font-bold text-lg">الكتب الأكثر تحميلاً</h3>
+                  <Badge variant="secondary" className="gap-1">
+                    <Crown className="w-3 h-3" />
+                    الأفضل
+                  </Badge>
+                </div>
+                {statsLoading ? (
+                  <div className="space-y-3">{[...Array(5)].map((_, i) => (<div key={i} className="h-10 bg-muted animate-pulse rounded" />))}</div>
+                ) : (stats?.topBooks || []).length === 0 ? (
+                  <div className="text-center py-8 text-muted-foreground">
+                    <BookOpen className="w-8 h-8 mx-auto mb-2 opacity-30" />
+                    <p className="text-sm">لا توجد بيانات بعد</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {(stats?.topBooks || []).map((book: any, i: number) => (
+                      <div key={book.id} className="flex items-center gap-3 p-2 rounded-lg hover:bg-muted/50 transition-colors">
+                        <div className={`w-8 h-8 rounded-lg flex items-center justify-center text-white font-bold text-sm ${
+                          i === 0 ? 'bg-amber-500' : i === 1 ? 'bg-gray-400' : i === 2 ? 'bg-amber-700' : 'bg-muted text-muted-foreground'
+                        }`}>
+                          {i + 1}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-medium text-sm truncate">{book.titleAr}</p>
+                          <p className="text-xs text-muted-foreground">{book.categoryAr} {book.isFree ? '· مجاني' : `· $${book.price}`}</p>
+                        </div>
+                        <div className="flex items-center gap-1 text-sm">
+                          <Download className="w-3.5 h-3.5 text-muted-foreground" />
+                          <span className="font-medium">{book.downloads.toLocaleString()}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            {/* Recent Orders */}
+            <Card className="border-0 shadow-md">
+              <CardContent className="p-6">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="font-bold text-lg">آخر الطلبات</h3>
+                  <Button variant="ghost" size="sm" className="text-emerald-600" onClick={() => setActiveTab('orders')}>
+                    عرض الكل
+                    <ChevronLeft className="w-4 h-4 mr-1" />
+                  </Button>
+                </div>
+                {statsLoading ? (
+                  <div className="space-y-3">{[...Array(5)].map((_, i) => (<div key={i} className="h-12 bg-muted animate-pulse rounded" />))}</div>
+                ) : (stats?.recentOrders || []).length === 0 ? (
+                  <div className="text-center py-8 text-muted-foreground">
+                    <Package className="w-8 h-8 mx-auto mb-2 opacity-30" />
+                    <p className="text-sm">لا توجد طلبات بعد</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {(stats?.recentOrders || []).map((order: any) => (
+                      <div key={order.id} className="flex items-center gap-3 p-2.5 rounded-lg hover:bg-muted/50 transition-colors">
+                        <div className="w-8 h-8 rounded-lg bg-muted flex items-center justify-center">
+                          <CreditCard className="w-4 h-4 text-muted-foreground" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-medium text-sm truncate">{order.book?.titleAr || 'كتاب'}</p>
+                          <p className="text-xs text-muted-foreground">{order.buyerEmail}</p>
+                        </div>
+                        <div className="text-left">
+                          {statusBadge(order.status)}
+                          <p className="text-xs font-medium mt-1">${order.amount.toFixed(2)}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Quick Stats Summary */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <Card className="border-0 shadow-sm bg-green-50">
+              <CardContent className="p-4 text-center">
+                <Gift className="w-6 h-6 mx-auto text-green-600 mb-1" />
+                <p className="text-2xl font-bold text-green-700">{stats?.books?.free || 0}</p>
+                <p className="text-xs text-green-600">كتاب مجاني</p>
+              </CardContent>
+            </Card>
+            <Card className="border-0 shadow-sm bg-amber-50">
+              <CardContent className="p-4 text-center">
+                <Crown className="w-6 h-6 mx-auto text-amber-600 mb-1" />
+                <p className="text-2xl font-bold text-amber-700">{stats?.books?.paid || 0}</p>
+                <p className="text-xs text-amber-600">كتاب مدفوع</p>
+              </CardContent>
+            </Card>
+            <Card className="border-0 shadow-sm bg-blue-50">
+              <CardContent className="p-4 text-center">
+                <CheckCircle className="w-6 h-6 mx-auto text-blue-600 mb-1" />
+                <p className="text-2xl font-bold text-blue-700">{stats?.orders?.completed || 0}</p>
+                <p className="text-xs text-blue-600">طلب مكتمل</p>
+              </CardContent>
+            </Card>
+            <Card className="border-0 shadow-sm bg-purple-50">
+              <CardContent className="p-4 text-center">
+                <Star className="w-6 h-6 mx-auto text-purple-600 mb-1" />
+                <p className="text-2xl font-bold text-purple-700">{stats?.books?.featured || 0}</p>
+                <p className="text-xs text-purple-600">كتاب مميز</p>
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+      )}
+
+      {/* ===== BOOKS TAB ===== */}
+      {activeTab === 'books' && (
+        <div className="space-y-4">
+          {/* Search & Filter Bar */}
+          <div className="flex items-center gap-3">
+            <div className="flex-1 relative">
+              <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+              <Input placeholder="البحث عن كتاب..." className="pr-10" />
+            </div>
+            <Badge variant="secondary" className="gap-1 h-9 px-3">
+              <BookOpen className="w-3.5 h-3.5" />
+              {books.length} كتاب
+            </Badge>
+          </div>
+
+          {/* Books Table */}
+          {booksLoading ? (
+            <div className="flex items-center justify-center py-20">
+              <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
+            </div>
+          ) : books.length === 0 ? (
+            <div className="text-center py-20">
+              <BookOpen className="w-16 h-16 text-muted-foreground/20 mx-auto mb-4" />
+              <p className="text-lg text-muted-foreground mb-2">لا توجد كتب بعد</p>
+              <Button className="bg-emerald-600 hover:bg-emerald-700" onClick={() => setShowAddForm(true)}>
+                <Plus className="w-4 h-4 ml-2" />
+                إضافة أول كتاب
+              </Button>
+            </div>
+          ) : (
+            <Card className="border-0 shadow-md overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr className="bg-muted/50">
+                      <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">الكتاب</th>
+                      <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">التصنيف</th>
+                      <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">السعر</th>
+                      <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">التقييم</th>
+                      <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">التحميلات</th>
+                      <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">الحالة</th>
+                      <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">الإجراءات</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {books.map((book) => (
+                      <tr key={book.id} className="border-b border-border hover:bg-muted/30 transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-3">
+                            <div className={`w-10 h-12 rounded-md bg-gradient-to-bl ${coverColors[book.category] || 'from-gray-500 to-gray-600'} flex items-center justify-center text-white text-xs font-bold shadow-sm`}>
+                              {coverPatterns[book.category]}
+                            </div>
+                            <div>
+                              <p className="font-medium text-sm">{book.titleAr}</p>
+                              <p className="text-xs text-muted-foreground">{book.authorAr}</p>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <Badge variant="secondary" className="text-xs">{book.categoryAr}</Badge>
+                        </td>
+                        <td className="py-3 px-4">
+                          {book.isFree ? (
+                            <Badge className="bg-green-100 text-green-700 border-0 text-xs">مجاني</Badge>
+                          ) : (
+                            <span className="font-medium text-sm">${book.price.toFixed(2)}</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-1">
+                            <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                            <span className="text-sm">{book.rating}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-sm text-muted-foreground">{book.downloads.toLocaleString()}</td>
+                        <td className="py-3 px-4">
+                          <div className="flex gap-1">
+                            {book.featured && <Badge className="bg-purple-100 text-purple-700 border-0 text-xs">مميز</Badge>}
+                            {book.isFree && <Badge className="bg-green-100 text-green-700 border-0 text-xs">مجاني</Badge>}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex gap-1">
+                            <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-blue-50 hover:text-blue-600" onClick={() => startEdit(book)}>
+                              <Pencil className="w-3.5 h-3.5" />
+                            </Button>
+                            <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:bg-destructive/10" onClick={() => handleDeleteBook(book.id)}>
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* ===== ORDERS TAB ===== */}
+      {activeTab === 'orders' && (
+        <div className="space-y-4">
+          {/* Filter Bar */}
+          <div className="flex items-center gap-3 flex-wrap">
+            {[
+              { key: 'all', label: 'الكل', count: stats?.orders?.total || 0 },
+              { key: 'completed', label: 'مكتمل', count: stats?.orders?.completed || 0 },
+              { key: 'pending', label: 'معلق', count: stats?.orders?.pending || 0 },
+            ].map((filter) => (
+              <button
+                key={filter.key}
+                onClick={() => setOrdersFilter(filter.key)}
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
+                  ordersFilter === filter.key
+                    ? 'bg-emerald-600 text-white shadow-md'
+                    : 'bg-muted text-muted-foreground hover:bg-muted/80'
+                }`}
+              >
+                {filter.label}
+                <span className={`text-xs px-1.5 py-0.5 rounded-full ${
+                  ordersFilter === filter.key ? 'bg-white/20' : 'bg-background'
+                }`}>
+                  {filter.count}
+                </span>
+              </button>
+            ))}
+          </div>
+
+          {/* Orders Table */}
+          {ordersLoading ? (
+            <div className="flex items-center justify-center py-20">
+              <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
+            </div>
+          ) : orders.length === 0 ? (
+            <div className="text-center py-20">
+              <Package className="w-16 h-16 text-muted-foreground/20 mx-auto mb-4" />
+              <p className="text-lg text-muted-foreground mb-2">لا توجد طلبات</p>
+              <p className="text-sm text-muted-foreground">ستظهر الطلبات هنا عند قيام العملاء بشراء الكتب</p>
+            </div>
+          ) : (
+            <Card className="border-0 shadow-md overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead>
+                    <tr className="bg-muted/50">
+                      <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">الطلب</th>
+                      <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">الكتاب</th>
+                      <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">المشتري</th>
+                      <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">المبلغ</th>
+                      <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">الحالة</th>
+                      <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">التاريخ</th>
+                      <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">الإجراءات</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {orders.map((order: any) => (
+                      <tr key={order.id} className="border-b border-border hover:bg-muted/30 transition-colors">
+                        <td className="py-3 px-4">
+                          <p className="font-mono text-xs text-muted-foreground">{order.id.slice(0, 12)}...</p>
+                          {order.paypalOrderId && (
+                            <p className="text-[10px] text-muted-foreground mt-0.5">PayPal: {order.paypalOrderId.slice(0, 15)}...</p>
+                          )}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div>
+                            <p className="font-medium text-sm">{order.book?.titleAr || 'غير معروف'}</p>
+                            <p className="text-xs text-muted-foreground">{order.book?.categoryAr || ''}</p>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2">
+                            <Mail className="w-3.5 h-3.5 text-muted-foreground" />
+                            <span className="text-sm">{order.buyerEmail}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="font-bold text-emerald-600">${order.amount.toFixed(2)}</span>
+                        </td>
+                        <td className="py-3 px-4">
+                          {statusBadge(order.status)}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-1 text-sm text-muted-foreground">
+                            <Calendar className="w-3.5 h-3.5" />
+                            {new Date(order.createdAt).toLocaleDateString('ar-EG', { year: 'numeric', month: 'short', day: 'numeric' })}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex gap-1">
+                            {order.status === 'pending' && (
+                              <Button variant="ghost" size="icon" className="h-7 w-7 hover:bg-green-50 hover:text-green-600" title="تأكيد الطلب" onClick={() => updateOrderStatus(order.id, 'completed')}>
+                                <CheckCircle className="w-3.5 h-3.5" />
+                              </Button>
+                            )}
+                            {order.status === 'completed' && (
+                              <Button variant="ghost" size="icon" className="h-7 w-7 hover:bg-blue-50 hover:text-blue-600" title="استرداد" onClick={() => updateOrderStatus(order.id, 'refunded')}>
+                                <RotateCcw className="w-3.5 h-3.5" />
+                              </Button>
+                            )}
+                            {(order.status === 'pending' || order.status === 'completed') && (
+                              <Button variant="ghost" size="icon" className="h-7 w-7 hover:bg-red-50 hover:text-red-600" title="إلغاء" onClick={() => updateOrderStatus(order.id, 'cancelled')}>
+                                <Ban className="w-3.5 h-3.5" />
+                              </Button>
+                            )}
+                            <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive hover:bg-destructive/10" title="حذف" onClick={() => deleteOrder(order.id)}>
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </Button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {/* Add/Edit Book Dialog */}
       <Dialog open={showAddForm} onOpenChange={setShowAddForm}>
         <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto" dir="rtl">
           <DialogHeader>
-            <DialogTitle>{editingBook ? 'تعديل كتاب' : 'إضافة كتاب جديد'}</DialogTitle>
+            <DialogTitle className="flex items-center gap-2 text-xl">
+              {editingBook ? <Pencil className="w-5 h-5 text-emerald-600" /> : <Plus className="w-5 h-5 text-emerald-600" />}
+              {editingBook ? 'تعديل كتاب' : 'إضافة كتاب جديد'}
+            </DialogTitle>
           </DialogHeader>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
             <div>
-              <label className="text-sm font-medium mb-1.5 block">عنوان الكتاب (عربي)</label>
-              <Input value={formData.titleAr} onChange={(e) => setFormData({ ...formData, titleAr: e.target.value })} />
+              <label className="text-sm font-medium mb-1.5 block">عنوان الكتاب (عربي) *</label>
+              <Input placeholder="مثال: فن البرمجة" value={formData.titleAr} onChange={(e) => setFormData({ ...formData, titleAr: e.target.value })} />
             </div>
             <div>
-              <label className="text-sm font-medium mb-1.5 block">عنوان الكتاب (إنجليزي)</label>
-              <Input value={formData.title} onChange={(e) => setFormData({ ...formData, title: e.target.value })} />
+              <label className="text-sm font-medium mb-1.5 block">عنوان الكتاب (إنجليزي) *</label>
+              <Input placeholder="e.g. The Art of Programming" value={formData.title} onChange={(e) => setFormData({ ...formData, title: e.target.value })} />
             </div>
             <div>
-              <label className="text-sm font-medium mb-1.5 block">المؤلف (عربي)</label>
-              <Input value={formData.authorAr} onChange={(e) => setFormData({ ...formData, authorAr: e.target.value })} />
+              <label className="text-sm font-medium mb-1.5 block">المؤلف (عربي) *</label>
+              <Input placeholder="اسم المؤلف بالعربية" value={formData.authorAr} onChange={(e) => setFormData({ ...formData, authorAr: e.target.value })} />
             </div>
             <div>
-              <label className="text-sm font-medium mb-1.5 block">المؤلف (إنجليزي)</label>
-              <Input value={formData.author} onChange={(e) => setFormData({ ...formData, author: e.target.value })} />
+              <label className="text-sm font-medium mb-1.5 block">المؤلف (إنجليزي) *</label>
+              <Input placeholder="Author name in English" value={formData.author} onChange={(e) => setFormData({ ...formData, author: e.target.value })} />
             </div>
             <div className="sm:col-span-2">
               <label className="text-sm font-medium mb-1.5 block">الوصف (عربي)</label>
               <textarea
-                className="w-full min-h-[80px] rounded-md border border-input bg-background px-3 py-2 text-sm"
+                className="w-full min-h-[80px] rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                placeholder="وصف الكتاب بالعربية..."
                 value={formData.descriptionAr}
                 onChange={(e) => setFormData({ ...formData, descriptionAr: e.target.value })}
               />
             </div>
+            <div className="sm:col-span-2">
+              <label className="text-sm font-medium mb-1.5 block">الوصف (إنجليزي)</label>
+              <textarea
+                className="w-full min-h-[60px] rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                placeholder="Book description in English..."
+                value={formData.description}
+                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+              />
+            </div>
             <div>
               <label className="text-sm font-medium mb-1.5 block">السعر ($)</label>
-              <Input type="number" step="0.01" value={formData.price} onChange={(e) => setFormData({ ...formData, price: parseFloat(e.target.value) || 0 })} />
+              <Input type="number" step="0.01" placeholder="0.00" value={formData.price} onChange={(e) => setFormData({ ...formData, price: parseFloat(e.target.value) || 0 })} />
             </div>
             <div>
               <label className="text-sm font-medium mb-1.5 block">عدد الصفحات</label>
-              <Input type="number" value={formData.pages} onChange={(e) => setFormData({ ...formData, pages: parseInt(e.target.value) || 0 })} />
+              <Input type="number" placeholder="0" value={formData.pages} onChange={(e) => setFormData({ ...formData, pages: parseInt(e.target.value) || 0 })} />
             </div>
             <div>
               <label className="text-sm font-medium mb-1.5 block">التصنيف</label>
               <select
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                 value={formData.category}
                 onChange={(e) => setFormData({ ...formData, category: e.target.value, categoryAr: categoryMap[e.target.value] || '' })}
               >
@@ -1449,7 +2043,7 @@ function AdminView() {
             <div>
               <label className="text-sm font-medium mb-1.5 block">اللغة</label>
               <select
-                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
                 value={formData.language}
                 onChange={(e) => setFormData({ ...formData, language: e.target.value })}
               >
@@ -1459,7 +2053,7 @@ function AdminView() {
             </div>
             <div className="flex items-center gap-6 sm:col-span-2">
               <label className="flex items-center gap-2 cursor-pointer">
-                <input type="checkbox" checked={formData.isFree} onChange={(e) => setFormData({ ...formData, isFree: e.target.checked })} className="rounded" />
+                <input type="checkbox" checked={formData.isFree} onChange={(e) => setFormData({ ...formData, isFree: e.target.checked, price: e.target.checked ? 0 : formData.price })} className="rounded" />
                 <span className="text-sm">كتاب مجاني</span>
               </label>
               <label className="flex items-center gap-2 cursor-pointer">
@@ -1469,67 +2063,13 @@ function AdminView() {
             </div>
           </div>
           <div className="flex justify-end gap-2 mt-6">
-            <Button variant="outline" onClick={() => setShowAddForm(false)}>إلغاء</Button>
-            <Button className="bg-emerald-600 hover:bg-emerald-700" onClick={handleSave}>
-              {editingBook ? 'تحديث' : 'إضافة'}
+            <Button variant="outline" onClick={() => { setShowAddForm(false); setEditingBook(null); }}>إلغاء</Button>
+            <Button className="bg-emerald-600 hover:bg-emerald-700" onClick={handleSave} disabled={!formData.titleAr || !formData.authorAr}>
+              {editingBook ? 'تحديث الكتاب' : 'إضافة الكتاب'}
             </Button>
           </div>
         </DialogContent>
       </Dialog>
-
-      {/* Books Table */}
-      {loading ? (
-        <div className="flex items-center justify-center py-20">
-          <Loader2 className="w-8 h-8 animate-spin text-emerald-600" />
-        </div>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b border-border">
-                <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">الكتاب</th>
-                <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">التصنيف</th>
-                <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">السعر</th>
-                <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">التحميلات</th>
-                <th className="text-right py-3 px-4 text-sm font-medium text-muted-foreground">الإجراءات</th>
-              </tr>
-            </thead>
-            <tbody>
-              {books.map((book) => (
-                <tr key={book.id} className="border-b border-border hover:bg-muted/50 transition-colors">
-                  <td className="py-3 px-4">
-                    <div>
-                      <p className="font-medium text-sm">{book.titleAr}</p>
-                      <p className="text-xs text-muted-foreground">{book.authorAr}</p>
-                    </div>
-                  </td>
-                  <td className="py-3 px-4">
-                    <Badge variant="secondary" className="text-xs">{book.categoryAr}</Badge>
-                  </td>
-                  <td className="py-3 px-4">
-                    {book.isFree ? (
-                      <Badge className="bg-green-100 text-green-700 border-0 text-xs">مجاني</Badge>
-                    ) : (
-                      <span className="font-medium text-sm">${book.price.toFixed(2)}</span>
-                    )}
-                  </td>
-                  <td className="py-3 px-4 text-sm text-muted-foreground">{book.downloads.toLocaleString()}</td>
-                  <td className="py-3 px-4">
-                    <div className="flex gap-1">
-                      <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => startEdit(book)}>
-                        <Eye className="w-4 h-4" />
-                      </Button>
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:bg-destructive/10" onClick={() => handleDelete(book.id)}>
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
     </div>
   )
 }
