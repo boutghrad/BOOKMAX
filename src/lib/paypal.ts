@@ -27,8 +27,8 @@ export async function getPayPalAccessToken(): Promise<string> {
   return data.access_token;
 }
 
-// Create PayPal Order
-export async function createPayPalOrder(amount: number, bookTitle: string, bookId: string): Promise<{ orderId: string; approvalUrl: string }> {
+// Create PayPal Order (for JS SDK backend)
+export async function createPayPalOrder(amount: number, bookTitle: string, bookId: string): Promise<string> {
   const accessToken = await getPayPalAccessToken();
   
   const response = await fetch(`${PAYPAL_BASE}/v2/checkout/orders`, {
@@ -49,13 +49,6 @@ export async function createPayPalOrder(amount: number, bookTitle: string, bookI
           description: `BOOKMAX - ${bookTitle}`,
         },
       ],
-      application_context: {
-        brand_name: 'BOOKMAX',
-        landing_page: 'BILLING',
-        user_action: 'PAY_NOW',
-        return_url: `${process.env.NEXT_PUBLIC_BASE_URL || ''}/?payment=success&bookId=${bookId}`,
-        cancel_url: `${process.env.NEXT_PUBLIC_BASE_URL || ''}/?payment=cancel`,
-      },
     }),
   });
 
@@ -66,11 +59,7 @@ export async function createPayPalOrder(amount: number, bookTitle: string, bookI
   }
 
   const data = await response.json();
-  
-  // Extract approval URL
-  const approvalUrl = data.links?.find((link: any) => link.rel === 'approve')?.href || '';
-  
-  return { orderId: data.id, approvalUrl };
+  return data.id;
 }
 
 // Capture PayPal Order
@@ -95,7 +84,7 @@ export async function capturePayPalOrder(orderId: string): Promise<any> {
   return data;
 }
 
-// Verify PayPal Order (check if payment was completed)
+// Verify PayPal Order
 export async function verifyPayPalOrder(orderId: string): Promise<any> {
   const accessToken = await getPayPalAccessToken();
   

@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   BookOpen, Search, Star, Download, ShoppingCart, Heart, Menu, X,
@@ -18,6 +18,180 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useToast } from '@/hooks/use-toast'
 import { useBookmaxStore, ViewType } from '@/lib/store'
+
+// PayPal Client ID
+const PAYPAL_CLIENT_ID = 'AcOVmshoUsmjFDncvxwJuGQ0cp7nCApuVZqLsWV9SqTYoVzLeOXSsFCrj-qjbN3ncuR0JmU52T4_XTX7'
+
+// Load PayPal SDK script dynamically
+function loadPayPalSDK(): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if ((window as any).paypal) {
+      resolve()
+      return
+    }
+    const existingScript = document.getElementById('paypal-sdk')
+    if (existingScript) {
+      existingScript.addEventListener('load', () => resolve())
+      return
+    }
+    const script = document.createElement('script')
+    script.id = 'paypal-sdk'
+    script.src = `https://www.paypal.com/sdk/js?client-id=${PAYPAL_CLIENT_ID}&currency=USD&intent=capture`
+    script.async = true
+    script.onload = () => resolve()
+    script.onerror = () => reject(new Error('Failed to load PayPal SDK'))
+    document.body.appendChild(script)
+  })
+}
+
+// PayPal Buttons Component
+function PayPalButtons({ amount, bookTitle, bookId, buyerEmail, onSuccess }: {
+  amount: number
+  bookTitle: string
+  bookId: string
+  buyerEmail: string
+  onSuccess: (orderId: string) => void
+}) {
+  const paypalRef = useRef<HTMLDivElement>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const { toast } = useToast()
+
+  useEffect(() => {
+    let mounted = true
+    
+    const renderButtons = async () => {
+      try {
+        await loadPayPalSDK()
+        if (!mounted || !paypalRef.current) return
+        
+        const paypal = (window as any).paypal
+        if (!paypal) {
+          setError('PayPal SDK not available')
+          setLoading(false)
+          return
+        }
+
+        // Clear previous buttons
+        paypalRef.current.innerHTML = ''
+
+        paypal.Buttons({
+          style: {
+            layout: 'vertical',
+            color: 'gold',
+            shape: 'rect',
+            label: 'pay',
+            height: 45,
+          },
+          // Call backend to create order
+          createOrder: async () => {
+            try {
+              const res = await fetch('/api/paypal/create-order', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ amount, bookTitle, bookId }),
+              })
+              const data = await res.json()
+              if (!data.orderId) {
+                throw new Error('No order ID returned')
+              }
+              return data.orderId
+            } catch (err) {
+              console.error('Create order error:', err)
+              toast({
+                title: 'خطأ في إنشاء الطلب',
+                description: 'يرجى المحاولة مرة أخرى.',
+                variant: 'destructive',
+              })
+              throw err
+            }
+          },
+          // Call backend to capture payment
+          onApprove: async (data: any) => {
+            try {
+              const res = await fetch('/api/paypal/capture-order', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  orderId: data.orderID,
+                  bookId,
+                  buyerEmail,
+                  amount,
+                }),
+              })
+              const result = await res.json()
+              if (result.success) {
+                toast({
+                  title: 'تم الدفع بنجاح!',
+                  description: `تم شراء "${bookTitle}" بنجاح`,
+                })
+                onSuccess(result.order?.id)
+              } else {
+                toast({
+                  title: 'فشل الدفع',
+                  description: result.error || 'يرجى المحاولة مرة أخرى.',
+                  variant: 'destructive',
+                })
+              }
+            } catch (err) {
+              console.error('Capture error:', err)
+              toast({
+                title: 'خطأ في تأكيد الدفع',
+                description: 'إذا تم الدفع، ستصلك رسالة تأكيد.',
+              })
+            }
+          },
+          onError: (err: any) => {
+            console.error('PayPal button error:', err)
+            toast({
+              title: 'خطأ في PayPal',
+              description: 'حدث خطأ. يرجى المحاولة مرة أخرى.',
+              variant: 'destructive',
+            })
+          },
+          onCancel: () => {
+            toast({
+              title: 'تم إلغاء الدفع',
+              description: 'لم يتم خصم أي مبلغ.',
+            })
+          },
+        }).render(paypalRef.current)
+        
+        if (mounted) setLoading(false)
+      } catch (err) {
+        console.error('PayPal SDK load error:', err)
+        if (mounted) {
+          setError('فشل تحميل PayPal. يرجى تحديث الصفحة.')
+          setLoading(false)
+        }
+      }
+    }
+
+    renderButtons()
+    return () => { mounted = false }
+  }, [amount, bookTitle, bookId, buyerEmail])
+
+  if (error) {
+    return (
+      <div className="p-4 bg-destructive/10 rounded-xl text-center">
+        <AlertCircle className="w-6 h-6 text-destructive mx-auto mb-2" />
+        <p className="text-sm text-destructive">{error}</p>
+      </div>
+    )
+  }
+
+  return (
+    <div>
+      {loading && (
+        <div className="flex items-center justify-center py-4 gap-2">
+          <Loader2 className="w-5 h-5 animate-spin text-amber-500" />
+          <span className="text-sm text-muted-foreground">جاري تحميل PayPal...</span>
+        </div>
+      )}
+      <div ref={paypalRef} className="min-h-[45px]" />
+    </div>
+  )
+}
 
 // Types
 interface Book {
@@ -425,12 +599,10 @@ function BookCard({ book, onClick }: { book: Book; onClick: () => void }) {
 
 // ==================== BOOK DETAIL ====================
 function BookDetail({ book, onBack }: { book: Book; onBack: () => void }) {
-  const [paying, setPaying] = useState(false)
   const [paymentSuccess, setPaymentSuccess] = useState(false)
   const [downloadOrderId, setDownloadOrderId] = useState<string | null>(null)
   const [downloading, setDownloading] = useState(false)
   const [buyerEmail, setBuyerEmail] = useState('')
-  const [emailDialogOpen, setEmailDialogOpen] = useState(false)
   const { addToCart, cart } = useBookmaxStore()
   const { toast } = useToast()
   const gradient = coverColors[book.category] || 'from-gray-600 to-gray-700'
@@ -477,91 +649,9 @@ function BookDetail({ book, onBack }: { book: Book; onBack: () => void }) {
     handleDownload()
   }
 
-  const handlePayPalPayment = async () => {
-    if (!buyerEmail) {
-      setEmailDialogOpen(true)
-      return
-    }
-    setEmailDialogOpen(false)
-    setPaying(true)
-    try {
-      // Create PayPal order on the server
-      const createRes = await fetch('/api/paypal/create-order', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amount: book.price, bookTitle: book.titleAr, bookId: book.id }),
-      })
-      const data = await createRes.json()
-      
-      if (!data.orderId) {
-        throw new Error('Failed to create PayPal order')
-      }
-
-      // Open PayPal payment page
-      const paypalUrl = data.approvalUrl || `https://www.paypal.com/checkoutnow?token=${data.orderId}`
-      
-      toast({
-        title: 'جاري التحويل إلى PayPal',
-        description: 'سيتم فتح صفحة الدفع. يرجى إتمام العملية ثم العودة.',
-      })
-
-      // Open PayPal in new window
-      const popup = window.open(paypalUrl, '_blank', 'width=600,height=700')
-
-      // Poll for popup close
-      const checkInterval = setInterval(async () => {
-        if (popup?.closed) {
-          clearInterval(checkInterval)
-          // Try to capture the payment
-          try {
-            const captureRes = await fetch('/api/paypal/capture-order', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                orderId: data.orderId,
-                bookId: book.id,
-                buyerEmail: buyerEmail,
-                amount: book.price,
-              }),
-            })
-            const result = await captureRes.json()
-            if (result.success) {
-              setPaymentSuccess(true)
-              setDownloadOrderId(result.order?.id)
-              toast({
-                title: 'تم الدفع بنجاح!',
-                description: `تم شراء كتاب "${book.titleAr}" بنجاح. يمكنك تحميل الكتاب الآن.`,
-              })
-            } else {
-              toast({
-                title: 'لم يتم إتمام الدفع',
-                description: 'يرجى المحاولة مرة أخرى.',
-                variant: 'destructive',
-              })
-            }
-          } catch {
-            toast({
-              title: 'لم يتم تأكيد الدفع',
-              description: 'إذا قمت بالدفع بالفعل، ستصلك رسالة تأكيد على بريدك الإلكتروني.',
-            })
-          }
-          setPaying(false)
-        }
-      }, 1000)
-
-      // Timeout after 5 minutes
-      setTimeout(() => {
-        clearInterval(checkInterval)
-        setPaying(false)
-      }, 300000)
-    } catch {
-      toast({
-        title: 'خطأ في الدفع',
-        description: 'حدث خطأ أثناء معالجة الدفع. يرجى المحاولة مرة أخرى.',
-        variant: 'destructive',
-      })
-      setPaying(false)
-    }
+  const handlePaymentSuccess = (orderId: string) => {
+    setPaymentSuccess(true)
+    setDownloadOrderId(orderId)
   }
 
   return (
@@ -630,7 +720,7 @@ function BookDetail({ book, onBack }: { book: Book; onBack: () => void }) {
               </Button>
             ) : (
               <>
-                {/* Email input for PayPal */}
+                {/* Email input */}
                 <div className="space-y-2">
                   <label className="text-sm font-medium">البريد الإلكتروني (لإرسال الكتاب)</label>
                   <Input
@@ -641,21 +731,23 @@ function BookDetail({ book, onBack }: { book: Book; onBack: () => void }) {
                     className="h-11"
                   />
                 </div>
-                <Button
-                  className="w-full h-12 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-base"
-                  onClick={handlePayPalPayment}
-                  disabled={paying || !buyerEmail}
-                >
-                  {paying ? (
-                    <Loader2 className="w-5 h-5 ml-2 animate-spin" />
-                  ) : (
-                    <CreditCard className="w-5 h-5 ml-2" />
-                  )}
-                  {paying ? 'جاري المعالجة...' : `الدفع عبر PayPal - $${book.price.toFixed(2)}`}
-                </Button>
-                {!buyerEmail && (
-                  <p className="text-xs text-muted-foreground text-center">أدخل بريدك الإلكتروني أولاً للدفع</p>
+                
+                {/* PayPal Smart Buttons */}
+                {buyerEmail ? (
+                  <PayPalButtons
+                    amount={book.price}
+                    bookTitle={book.titleAr}
+                    bookId={book.id}
+                    buyerEmail={buyerEmail}
+                    onSuccess={handlePaymentSuccess}
+                  />
+                ) : (
+                  <div className="p-4 bg-amber-50 rounded-xl text-center">
+                    <CreditCard className="w-6 h-6 text-amber-500 mx-auto mb-2" />
+                    <p className="text-sm text-amber-700">أدخل بريدك الإلكتروني أولاً لعرض أزرار الدفع</p>
+                  </div>
                 )}
+                
                 {!inCart && (
                   <Button
                     variant="outline"
@@ -917,80 +1009,33 @@ function HomeView() {
 // ==================== CHECKOUT VIEW ====================
 function CheckoutView() {
   const { cart, removeFromCart, clearCart, setCurrentView } = useBookmaxStore()
-  const [paying, setPaying] = useState(false)
   const [buyerEmail, setBuyerEmail] = useState('')
   const { toast } = useToast()
   const total = cart.reduce((sum, item) => sum + item.price, 0)
 
-  const handlePayAll = async () => {
-    if (cart.length === 0) return
-    if (!buyerEmail) {
-      toast({ title: 'أدخل بريدك الإلكتروني', description: 'يجب إدخال البريد الإلكتروني للدفع', variant: 'destructive' })
-      return
-    }
-    setPaying(true)
-    try {
-      const createRes = await fetch('/api/paypal/create-order', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amount: total, bookTitle: `${cart.length} كتب من BOOKMAX`, bookId: cart[0].bookId }),
-      })
-      const data = await createRes.json()
-
-      if (!data.orderId) {
-        throw new Error('Failed to create PayPal order')
+  const handlePaymentSuccess = async (paypalOrderId: string) => {
+    // Process each book in cart
+    for (const item of cart) {
+      try {
+        await fetch('/api/paypal/capture-order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orderId: paypalOrderId,
+            bookId: item.bookId,
+            buyerEmail: buyerEmail,
+            amount: item.price,
+          }),
+        })
+      } catch {
+        // continue
       }
-
-      const paypalUrl = data.approvalUrl || `https://www.paypal.com/checkoutnow?token=${data.orderId}`
-      
-      toast({
-        title: 'جاري التحويل إلى PayPal',
-        description: 'سيتم فتح صفحة الدفع. يرجى إتمام العملية ثم العودة.',
-      })
-
-      const popup = window.open(paypalUrl, '_blank', 'width=600,height=700')
-      
-      const checkInterval = setInterval(async () => {
-        if (popup?.closed) {
-          clearInterval(checkInterval)
-          // Process each book in cart
-          for (const item of cart) {
-            try {
-              await fetch('/api/paypal/capture-order', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  orderId: data.orderId,
-                  bookId: item.bookId,
-                  buyerEmail: buyerEmail,
-                  amount: item.price,
-                }),
-              })
-            } catch {
-              // continue with other books
-            }
-          }
-          toast({
-            title: 'تمت عملية الدفع!',
-            description: 'يمكنك الآن العثور على كتبك في صفحة "كتبي"',
-          })
-          clearCart()
-          setPaying(false)
-        }
-      }, 1000)
-
-      setTimeout(() => {
-        clearInterval(checkInterval)
-        setPaying(false)
-      }, 300000)
-    } catch {
-      toast({
-        title: 'خطأ في الدفع',
-        description: 'حدث خطأ أثناء معالجة الدفع.',
-        variant: 'destructive',
-      })
-      setPaying(false)
     }
+    toast({
+      title: 'تمت عملية الدفع بنجاح!',
+      description: 'يمكنك الآن العثور على كتبك في صفحة "كتبي"',
+    })
+    clearCart()
   }
 
   return (
@@ -1060,20 +1105,20 @@ function CheckoutView() {
                   className="h-11"
                 />
               </div>
-              <Button
-                className="w-full bg-amber-500 hover:bg-amber-600 text-white h-12 rounded-xl text-base"
-                onClick={handlePayAll}
-                disabled={paying || !buyerEmail}
-              >
-                {paying ? (
-                  <Loader2 className="w-5 h-5 ml-2 animate-spin" />
-                ) : (
-                  <CreditCard className="w-5 h-5 ml-2" />
-                )}
-                {paying ? 'جاري المعالجة...' : `الدفع عبر PayPal - $${total.toFixed(2)}`}
-              </Button>
-              {!buyerEmail && (
-                <p className="text-xs text-muted-foreground text-center mt-2">أدخل بريدك الإلكتروني أولاً</p>
+              {/* PayPal Smart Buttons */}
+              {buyerEmail && cart.length > 0 ? (
+                <PayPalButtons
+                  amount={total}
+                  bookTitle={`${cart.length} كتب من BOOKMAX`}
+                  bookId={cart[0].bookId}
+                  buyerEmail={buyerEmail}
+                  onSuccess={handlePaymentSuccess}
+                />
+              ) : (
+                <div className="p-4 bg-amber-50 rounded-xl text-center">
+                  <CreditCard className="w-6 h-6 text-amber-500 mx-auto mb-2" />
+                  <p className="text-sm text-amber-700">أدخل بريدك الإلكتروني أولاً</p>
+                </div>
               )}
               <div className="mt-3 flex items-center justify-center gap-2 text-xs text-muted-foreground">
                 <Shield className="w-3.5 h-3.5" />

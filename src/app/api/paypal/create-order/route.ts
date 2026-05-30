@@ -12,9 +12,9 @@ export async function POST(request: Request) {
       )
     }
 
-    const result = await createPayPalOrder(amount, bookTitle, bookId)
+    const orderId = await createPayPalOrder(amount, bookTitle, bookId)
 
-    return NextResponse.json(result)
+    return NextResponse.json({ orderId })
   } catch (error) {
     console.error('Error creating PayPal order:', error)
     return NextResponse.json(
