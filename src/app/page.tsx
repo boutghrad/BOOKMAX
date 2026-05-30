@@ -427,65 +427,123 @@ function BookCard({ book, onClick }: { book: Book; onClick: () => void }) {
 function BookDetail({ book, onBack }: { book: Book; onBack: () => void }) {
   const [paying, setPaying] = useState(false)
   const [paymentSuccess, setPaymentSuccess] = useState(false)
+  const [downloadOrderId, setDownloadOrderId] = useState<string | null>(null)
+  const [downloading, setDownloading] = useState(false)
+  const [buyerEmail, setBuyerEmail] = useState('')
+  const [emailDialogOpen, setEmailDialogOpen] = useState(false)
   const { addToCart, cart } = useBookmaxStore()
   const { toast } = useToast()
   const gradient = coverColors[book.category] || 'from-gray-600 to-gray-700'
   const inCart = cart.find((item) => item.bookId === book.id)
 
+  // Real file download
+  const handleDownload = async (orderId?: string) => {
+    setDownloading(true)
+    try {
+      let url = `/api/download/${book.id}`
+      if (orderId) url += `?orderId=${orderId}`
+      
+      const response = await fetch(url)
+      if (!response.ok) {
+        throw new Error('Download failed')
+      }
+      
+      const blob = await response.blob()
+      const downloadUrl = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = downloadUrl
+      a.download = `${book.titleAr.replace(/\s+/g, '_')}.txt`
+      document.body.appendChild(a)
+      a.click()
+      window.URL.revokeObjectURL(downloadUrl)
+      document.body.removeChild(a)
+      
+      toast({
+        title: 'تم التحميل بنجاح!',
+        description: `تم تحميل كتاب "${book.titleAr}" بنجاح`,
+      })
+    } catch {
+      toast({
+        title: 'خطأ في التحميل',
+        description: 'حدث خطأ أثناء تحميل الكتاب. يرجى المحاولة مرة أخرى.',
+        variant: 'destructive',
+      })
+    } finally {
+      setDownloading(false)
+    }
+  }
+
   const handleFreeDownload = () => {
-    toast({
-      title: 'تم التحميل بنجاح!',
-      description: `تم تحميل كتاب "${book.titleAr}" بنجاح`,
-    })
+    handleDownload()
   }
 
   const handlePayPalPayment = async () => {
+    if (!buyerEmail) {
+      setEmailDialogOpen(true)
+      return
+    }
+    setEmailDialogOpen(false)
     setPaying(true)
     try {
-      // Create PayPal order
+      // Create PayPal order on the server
       const createRes = await fetch('/api/paypal/create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amount: book.price, bookTitle: book.titleAr }),
+        body: JSON.stringify({ amount: book.price, bookTitle: book.titleAr, bookId: book.id }),
       })
-      const { orderId } = await createRes.json()
+      const data = await createRes.json()
+      
+      if (!data.orderId) {
+        throw new Error('Failed to create PayPal order')
+      }
 
-      // Open PayPal in a new window
-      const paypalUrl = `https://www.sandbox.paypal.com/checkoutnow?token=${orderId}`
+      // Open PayPal payment page
+      const paypalUrl = data.approvalUrl || `https://www.paypal.com/checkoutnow?token=${data.orderId}`
+      
+      toast({
+        title: 'جاري التحويل إلى PayPal',
+        description: 'سيتم فتح صفحة الدفع. يرجى إتمام العملية ثم العودة.',
+      })
+
+      // Open PayPal in new window
       const popup = window.open(paypalUrl, '_blank', 'width=600,height=700')
 
-      // Poll for payment completion
-      toast({
-        title: 'في انتظار الدفع',
-        description: 'تم فتح نافذة PayPal. يرجى إتمام عملية الدفع.',
-      })
-
-      // After a delay, try to capture (in production, this would be via webhook)
+      // Poll for popup close
       const checkInterval = setInterval(async () => {
         if (popup?.closed) {
           clearInterval(checkInterval)
-          // Try to capture the order
+          // Try to capture the payment
           try {
             const captureRes = await fetch('/api/paypal/capture-order', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({
-                orderId,
+                orderId: data.orderId,
                 bookId: book.id,
-                buyerEmail: 'customer@bookmax.com',
+                buyerEmail: buyerEmail,
                 amount: book.price,
               }),
             })
             const result = await captureRes.json()
             if (result.success) {
               setPaymentSuccess(true)
+              setDownloadOrderId(result.order?.id)
               toast({
                 title: 'تم الدفع بنجاح!',
-                description: `تم شراء كتاب "${book.titleAr}" بنجاح`,
+                description: `تم شراء كتاب "${book.titleAr}" بنجاح. يمكنك تحميل الكتاب الآن.`,
+              })
+            } else {
+              toast({
+                title: 'لم يتم إتمام الدفع',
+                description: 'يرجى المحاولة مرة أخرى.',
+                variant: 'destructive',
               })
             }
           } catch {
-            // Payment not completed yet
+            toast({
+              title: 'لم يتم تأكيد الدفع',
+              description: 'إذا قمت بالدفع بالفعل، ستصلك رسالة تأكيد على بريدك الإلكتروني.',
+            })
           }
           setPaying(false)
         }
@@ -545,24 +603,48 @@ function BookDetail({ book, onBack }: { book: Book; onBack: () => void }) {
           {/* Action buttons */}
           <div className="mt-6 space-y-3">
             {paymentSuccess ? (
-              <Button className="w-full h-12 bg-green-600 hover:bg-green-700 text-white rounded-xl text-base">
-                <Check className="w-5 h-5 ml-2" />
-                تم الشراء - تحميل الكتاب
+              <Button 
+                className="w-full h-12 bg-green-600 hover:bg-green-700 text-white rounded-xl text-base"
+                onClick={() => handleDownload(downloadOrderId || undefined)}
+                disabled={downloading}
+              >
+                {downloading ? (
+                  <Loader2 className="w-5 h-5 ml-2 animate-spin" />
+                ) : (
+                  <Download className="w-5 h-5 ml-2" />
+                )}
+                {downloading ? 'جاري التحميل...' : 'تحميل الكتاب الآن'}
               </Button>
             ) : book.isFree ? (
               <Button
                 className="w-full h-12 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-base"
                 onClick={handleFreeDownload}
+                disabled={downloading}
               >
-                <Download className="w-5 h-5 ml-2" />
-                تحميل مجاني
+                {downloading ? (
+                  <Loader2 className="w-5 h-5 ml-2 animate-spin" />
+                ) : (
+                  <Download className="w-5 h-5 ml-2" />
+                )}
+                {downloading ? 'جاري التحميل...' : 'تحميل مجاني'}
               </Button>
             ) : (
               <>
+                {/* Email input for PayPal */}
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">البريد الإلكتروني (لإرسال الكتاب)</label>
+                  <Input
+                    type="email"
+                    placeholder="أدخل بريدك الإلكتروني"
+                    value={buyerEmail}
+                    onChange={(e) => setBuyerEmail(e.target.value)}
+                    className="h-11"
+                  />
+                </div>
                 <Button
                   className="w-full h-12 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-base"
                   onClick={handlePayPalPayment}
-                  disabled={paying}
+                  disabled={paying || !buyerEmail}
                 >
                   {paying ? (
                     <Loader2 className="w-5 h-5 ml-2 animate-spin" />
@@ -571,6 +653,9 @@ function BookDetail({ book, onBack }: { book: Book; onBack: () => void }) {
                   )}
                   {paying ? 'جاري المعالجة...' : `الدفع عبر PayPal - $${book.price.toFixed(2)}`}
                 </Button>
+                {!buyerEmail && (
+                  <p className="text-xs text-muted-foreground text-center">أدخل بريدك الإلكتروني أولاً للدفع</p>
+                )}
                 {!inCart && (
                   <Button
                     variant="outline"
@@ -833,34 +918,77 @@ function HomeView() {
 function CheckoutView() {
   const { cart, removeFromCart, clearCart, setCurrentView } = useBookmaxStore()
   const [paying, setPaying] = useState(false)
+  const [buyerEmail, setBuyerEmail] = useState('')
   const { toast } = useToast()
   const total = cart.reduce((sum, item) => sum + item.price, 0)
 
   const handlePayAll = async () => {
     if (cart.length === 0) return
+    if (!buyerEmail) {
+      toast({ title: 'أدخل بريدك الإلكتروني', description: 'يجب إدخال البريد الإلكتروني للدفع', variant: 'destructive' })
+      return
+    }
     setPaying(true)
     try {
       const createRes = await fetch('/api/paypal/create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ amount: total, bookTitle: `${cart.length} كتب من BOOKMAX` }),
+        body: JSON.stringify({ amount: total, bookTitle: `${cart.length} كتب من BOOKMAX`, bookId: cart[0].bookId }),
       })
-      const { orderId } = await createRes.json()
+      const data = await createRes.json()
 
-      const paypalUrl = `https://www.sandbox.paypal.com/checkoutnow?token=${orderId}`
-      window.open(paypalUrl, '_blank', 'width=600,height=700')
+      if (!data.orderId) {
+        throw new Error('Failed to create PayPal order')
+      }
 
+      const paypalUrl = data.approvalUrl || `https://www.paypal.com/checkoutnow?token=${data.orderId}`
+      
       toast({
-        title: 'في انتظار الدفع',
-        description: 'تم فتح نافذة PayPal. يرجى إتمام عملية الدفع.',
+        title: 'جاري التحويل إلى PayPal',
+        description: 'سيتم فتح صفحة الدفع. يرجى إتمام العملية ثم العودة.',
       })
+
+      const popup = window.open(paypalUrl, '_blank', 'width=600,height=700')
+      
+      const checkInterval = setInterval(async () => {
+        if (popup?.closed) {
+          clearInterval(checkInterval)
+          // Process each book in cart
+          for (const item of cart) {
+            try {
+              await fetch('/api/paypal/capture-order', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  orderId: data.orderId,
+                  bookId: item.bookId,
+                  buyerEmail: buyerEmail,
+                  amount: item.price,
+                }),
+              })
+            } catch {
+              // continue with other books
+            }
+          }
+          toast({
+            title: 'تمت عملية الدفع!',
+            description: 'يمكنك الآن العثور على كتبك في صفحة "كتبي"',
+          })
+          clearCart()
+          setPaying(false)
+        }
+      }, 1000)
+
+      setTimeout(() => {
+        clearInterval(checkInterval)
+        setPaying(false)
+      }, 300000)
     } catch {
       toast({
         title: 'خطأ في الدفع',
         description: 'حدث خطأ أثناء معالجة الدفع.',
         variant: 'destructive',
       })
-    } finally {
       setPaying(false)
     }
   }
@@ -921,10 +1049,21 @@ function CheckoutView() {
                   <span className="text-emerald-600">${total.toFixed(2)}</span>
                 </div>
               </div>
+              {/* Email input */}
+              <div className="space-y-2 mb-4">
+                <label className="text-sm font-medium">البريد الإلكتروني</label>
+                <Input
+                  type="email"
+                  placeholder="أدخل بريدك الإلكتروني"
+                  value={buyerEmail}
+                  onChange={(e) => setBuyerEmail(e.target.value)}
+                  className="h-11"
+                />
+              </div>
               <Button
                 className="w-full bg-amber-500 hover:bg-amber-600 text-white h-12 rounded-xl text-base"
                 onClick={handlePayAll}
-                disabled={paying}
+                disabled={paying || !buyerEmail}
               >
                 {paying ? (
                   <Loader2 className="w-5 h-5 ml-2 animate-spin" />
@@ -933,6 +1072,9 @@ function CheckoutView() {
                 )}
                 {paying ? 'جاري المعالجة...' : `الدفع عبر PayPal - $${total.toFixed(2)}`}
               </Button>
+              {!buyerEmail && (
+                <p className="text-xs text-muted-foreground text-center mt-2">أدخل بريدك الإلكتروني أولاً</p>
+              )}
               <div className="mt-3 flex items-center justify-center gap-2 text-xs text-muted-foreground">
                 <Shield className="w-3.5 h-3.5" />
                 دفع آمن ومشفر عبر PayPal
@@ -951,6 +1093,8 @@ function MyBooksView() {
   const [orders, setOrders] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
   const [searched, setSearched] = useState(false)
+  const [downloadingId, setDownloadingId] = useState<string | null>(null)
+  const { toast } = useToast()
 
   const handleSearch = async () => {
     if (!email) return
@@ -967,6 +1111,30 @@ function MyBooksView() {
     }
   }
 
+  const handleDownloadBook = async (bookId: string, orderId: string, title: string) => {
+    setDownloadingId(bookId)
+    try {
+      const response = await fetch(`/api/download/${bookId}?orderId=${orderId}`)
+      if (!response.ok) throw new Error('Download failed')
+      
+      const blob = await response.blob()
+      const downloadUrl = window.URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = downloadUrl
+      a.download = `${title.replace(/\s+/g, '_')}.txt`
+      document.body.appendChild(a)
+      a.click()
+      window.URL.revokeObjectURL(downloadUrl)
+      document.body.removeChild(a)
+      
+      toast({ title: 'تم التحميل!', description: `تم تحميل "${title}" بنجاح` })
+    } catch {
+      toast({ title: 'خطأ في التحميل', description: 'يرجى المحاولة مرة أخرى', variant: 'destructive' })
+    } finally {
+      setDownloadingId(null)
+    }
+  }
+
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       <h1 className="text-3xl font-bold mb-8">كتبي</h1>
@@ -974,7 +1142,7 @@ function MyBooksView() {
       <Card className="border-0 shadow-md mb-8">
         <CardContent className="p-6">
           <h3 className="text-lg font-bold mb-4">ابحث عن مشترياتك</h3>
-          <p className="text-sm text-muted-foreground mb-4">أدخل بريدك الإلكتروني للعثور على الكتب التي اشتريتها</p>
+          <p className="text-sm text-muted-foreground mb-4">أدخل بريدك الإلكتروني للعثور على الكتب التي اشتريتها وتحميلها</p>
           <div className="flex gap-2">
             <Input
               placeholder="أدخل بريدك الإلكتروني"
@@ -1009,9 +1177,24 @@ function MyBooksView() {
                     تاريخ الشراء: {new Date(order.createdAt).toLocaleDateString('ar-SA')}
                   </p>
                 </div>
-                <div className="text-left">
-                  <Badge className="bg-green-100 text-green-700 border-0 mb-2">مكتمل</Badge>
-                  <p className="text-emerald-600 font-bold">${order.amount.toFixed(2)}</p>
+                <div className="flex items-center gap-3">
+                  <div className="text-left">
+                    <Badge className="bg-green-100 text-green-700 border-0 mb-2">مكتمل</Badge>
+                    <p className="text-emerald-600 font-bold">${order.amount.toFixed(2)}</p>
+                  </div>
+                  <Button
+                    size="sm"
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                    onClick={() => handleDownloadBook(order.bookId, order.id, order.book?.titleAr)}
+                    disabled={downloadingId === order.bookId}
+                  >
+                    {downloadingId === order.bookId ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <Download className="w-4 h-4 ml-1" />
+                    )}
+                    {downloadingId === order.bookId ? 'جاري التحميل...' : 'تحميل'}
+                  </Button>
                 </div>
               </CardContent>
             </Card>

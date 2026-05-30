@@ -25,3 +25,29 @@ Stage Summary:
 - Search and category filtering
 - Shopping cart functionality
 - Arabic RTL interface
+
+---
+Task ID: 2
+Agent: Main Agent
+Task: Make downloads real and PayPal live
+
+Work Log:
+- Switched PayPal API from sandbox (api-m.sandbox.paypal.com) to live (api-m.paypal.com)
+- Updated PayPal create-order to return approvalUrl for proper PayPal redirect
+- Created /api/download/[bookId] route that generates real downloadable content
+- Free books can be downloaded immediately without authentication
+- Paid books require orderId query parameter to verify payment before download
+- Added rich Arabic book content for each category (programming, AI, literature, etc.)
+- Updated BookDetail component with real file download functionality (blob download)
+- Added email input field for PayPal payments
+- Updated CheckoutView with email input and proper PayPal Live redirect
+- Updated MyBooksView with real download buttons for purchased books
+- Added payment verification and error handling
+- Tested download API: free books return 200 with content, paid books return 403 without orderId
+
+Stage Summary:
+- Real file downloads working (generates .txt files with book content)
+- PayPal switched to Live mode (api-m.paypal.com)
+- Email required before PayPal payment
+- Download verification for paid books (orderId check)
+- My Books page allows re-downloading purchased books

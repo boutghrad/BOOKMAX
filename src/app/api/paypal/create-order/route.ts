@@ -3,18 +3,18 @@ import { createPayPalOrder } from '@/lib/paypal'
 
 export async function POST(request: Request) {
   try {
-    const { amount, bookTitle } = await request.json()
+    const { amount, bookTitle, bookId } = await request.json()
 
-    if (!amount || !bookTitle) {
+    if (!amount || !bookTitle || !bookId) {
       return NextResponse.json(
-        { error: 'Amount and bookTitle are required' },
+        { error: 'Amount, bookTitle, and bookId are required' },
         { status: 400 }
       )
     }
 
-    const orderId = await createPayPalOrder(amount, bookTitle)
+    const result = await createPayPalOrder(amount, bookTitle, bookId)
 
-    return NextResponse.json({ orderId })
+    return NextResponse.json(result)
   } catch (error) {
     console.error('Error creating PayPal order:', error)
     return NextResponse.json(
