@@ -1,0 +1,44 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Book {
+  id          String   @id @default(cuid())
+  title       String
+  titleAr     String
+  author      String
+  authorAr    String
+  description String
+  descriptionAr String
+  price       Float    @default(0)
+  isFree      Boolean  @default(false)
+  category    String
+  categoryAr  String
+  coverImage  String
+  fileUrl     String
+  rating      Float    @default(0)
+  downloads   Int      @default(0)
+  pages       Int      @default(0)
+  language    String   @default("arabic")
+  featured    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  orders      Order[]
+}
+
+model Order {
+  id             String   @id @default(cuid())
+  bookId         String
+  book           Book     @relation(fields: [bookId], references: [id])
+  buyerEmail     String
+  paypalOrderId  String?
+  amount         Float
+  status         String   @default("pending")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
