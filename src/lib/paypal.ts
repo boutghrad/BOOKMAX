@@ -1,7 +1,7 @@
 // PayPal Live configuration
-export const PAYPAL_CLIENT_ID = 'ASY1Xcl-BtLYssHLZMtfwNY3UrDwHJ5YgQ-HM8Sn3-2BeFhMgeQ14Pcdk2YaczD4rr1kAK779MHmglmE';
-export const PAYPAL_SECRET = 'EKaVf_2YZWagNnMxReYKeX6foEgD3yBagRDQsA28vnvCIuvkGNShMGbiRUnXFOFAK4b3E3vpvnvBy3qQ';
-// LIVE PayPal API (not sandbox)
+export const PAYPAL_CLIENT_ID = 'AcOVmshoUsmjFDncvxwJuGQ0cp7nCApuVZqLsWV9SqTYoVzLeOXSsFCrj-qjbN3ncuR0JmU52T4_XTX7';
+export const PAYPAL_SECRET = 'ECeCB0x1AEoMgIwAEEnJcL9wVogqG2WcQWimeLXyqt6A8hNnEe1I57LgcKRrOH67PMZ7gVNkRm5JyeSu';
+// LIVE PayPal API
 export const PAYPAL_BASE = 'https://api-m.paypal.com';
 
 // Get PayPal Access Token
